@@ -60,6 +60,12 @@ li button{padding:0 10px}
 <p class="note neg" id="lmsg" role="alert"></p></section>
 <nav id="tabs"><button data-t="pay">١. مووچە</button><button data-t="exp">٢. خەرجی</button><button data-t="debt">٣. دەینێن من داین</button><button data-t="owe">٤. دەینێن لسەر من</button><button data-t="note">٥. دەفتەرێ تێبینیان</button></nav>
 <button id="chpw">گوهۆڕینا پاسوردی</button>
+<section id="backup"><h2>پاشکەفتا زانیاریان (backup)</h2>
+<button type="button" class="primary" id="bsave">پاشکەفتەکێ چێکە</button>
+<label class="full">زڤڕاندنا زانیاریان ژ فایلێ پاشکەفتێ<input type="file" id="bfile" accept=".txt,text/plain"></label>
+<button type="button" id="bok" hidden>بەلێ، زانیاریێن نوکە بگوهۆڕە ب یێن فایلی</button>
+<button type="button" id="bno" hidden>پەشیمان بووم</button>
+<p class="note" id="bmsg" role="status"></p></section>
 <button id="menu" hidden>→ لاپەڕێ سەرەکی</button>
 <div class="page" id="pay" hidden>
 <section><h2>مووچێ هەیڤانە</h2><p class="note">ژمارێ بنڤیسە یان بگوهۆڕە (دینار). × مووچەی ژێدبەت.</p><div id="salaries"></div></section>
@@ -153,7 +159,41 @@ let typed={},sure=null,fix=null;
 let locked=true,changing=false;
 const stored=()=>data.lock?.note||"";
 const hash=async(salt,pw)=>!crypto.subtle?"f"+[...salt+":"+pw].reduce((h,c)=>Math.imul(h^c.codePointAt(0),16777619)>>>0,2166136261).toString(16):[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(salt+":"+pw)))].map(b=>b.toString(16).padStart(2,"0")).join("");
+let pending=null;
+// the password is never written to the backup file, and a restore keeps the current one
+function cleanBackup(text){
+  const j=JSON.parse(text);if(j.app!=="salary"||!j.data)throw 0;
+  const out={};
+  for(const [k,v] of Object.entries(j.data)){
+    if(!/^(\d{4}-\d{2}|debts|owes|notes)$/.test(k))continue;
+    out[k]={note:String(v.note||""),salary:Number(v.salary)||0,items:(v.items||[]).map(i=>({...i,id:String(i.id),name:String(i.name||""),amt:Number(i.amt)||0,...(i.log?{log:i.log.map(h=>({...h,v:Number(h.v)||0}))}:{})}))};
+  }
+  return out;
+}
+const bmsg=t=>$("bmsg").textContent=t;
+$("bsave").onclick=()=>{
+  if(!ready||locked)return;put();
+  const {lock,...rest}=data,name="salary-backup-"+today()+".txt";
+  const file=new File([JSON.stringify({app:"salary",data:rest})],name,{type:"text/plain"});
+  const download=()=>{const a=el("a");a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove();bmsg("فایل هاتە داگرتن: "+name)};
+  if(navigator.canShare?.({files:[file]}))navigator.share({files:[file]}).then(()=>bmsg("باشە. پشتڕاست بە کو فایل د Files دا هاتیە خەزنکرن.")).catch(e=>{if(e.name!=="AbortError")download()});
+  else download();
+};
+$("bfile").onchange=async()=>{
+  const f=$("bfile").files[0];if(!f)return;
+  try{pending=cleanBackup(await f.text());bmsg("فایل هاتە خواندن. ئەگەر بەردەوام بی، زانیاریێن نوکە دێ هێنە گوهۆڕین.")}
+  catch(e){pending=null;bmsg("ئەڤ فایلە پاشکەفتا ڤێ ئەپێ نینە.")}
+  $("bfile").value="";render();
+};
+$("bok").onclick=()=>{
+  if(!pending||locked)return;
+  data={...pending,...(data.lock?{lock:data.lock}:{})};pending=null;typed={};
+  try{localStorage.setItem("salary-v1",JSON.stringify(data));bmsg("✓ زانیاری هاتنە زڤڕاندن.")}catch(e){bmsg("نەهاتە پاراستن.")}
+  render();
+};
+$("bno").onclick=()=>{pending=null;bmsg("");render()};
 function renderLock(){
+  $("backup").hidden=locked||tab!=="menu";$("bok").hidden=$("bno").hidden=!pending;
   const making=changing||!stored();
   document.querySelector("main").classList.toggle("locked",locked);
   $("lock").hidden=!locked;$("chpw").hidden=tab!=="menu";
